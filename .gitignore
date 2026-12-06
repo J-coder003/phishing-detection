@@ -1,0 +1,12 @@
+node_modules/
+dist/
+uploads/
+.env
+.env.local
+*.log
+coverage/
+.DS_Store
+uploads-test/
+.env.test
+web/.env
+*.tsbuildinfo

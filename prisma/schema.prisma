@@ -1,0 +1,409 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum Role {
+  USER
+  CONTENT_ADMIN
+  SECURITY_ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum OneTimeTokenType {
+  PASSWORD_RESET
+  EMAIL_VERIFY
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+}
+
+enum ReportReason {
+  PHISHING
+  SCAM
+  MALWARE
+  IMPERSONATION
+  FALSE_POSITIVE
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  NEEDS_INFO
+  CONFIRMED
+  REJECTED
+}
+
+enum RuleType {
+  IP_HOST
+  URL_LENGTH
+  SUBDOMAIN_DEPTH
+  MISLEADING_SUBDOMAIN
+  LOOKALIKE_DOMAIN
+  PUNYCODE
+  URL_SHORTENER
+  SUSPICIOUS_TLD
+  KEYWORD
+  AT_SYMBOL
+  NO_HTTPS
+  NON_STANDARD_PORT
+  EXCESSIVE_HYPHENS
+  ENCODED_CHARS
+  DOUBLE_SLASH_REDIRECT
+  DOMAIN_BLOCKLIST
+  DOMAIN_ALLOWLIST
+}
+
+enum BlocklistSource {
+  REPORT
+  MANUAL
+}
+
+// ─────────────────────────────── Users & auth ───────────────────────────────
+
+model User {
+  id            String     @id @default(uuid()) @db.Uuid
+  displayName   String
+  email         String     @unique // always stored lower-cased
+  passwordHash  String? // null until an admin-created account sets a password
+  role          Role       @default(USER)
+  status        UserStatus @default(ACTIVE)
+  emailVerified Boolean    @default(false)
+  // Bumped to invalidate every access token issued before (suspension, password reset)
+  tokenVersion  Int        @default(0)
+  lastLoginAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  refreshTokens  RefreshToken[]
+  oneTimeTokens  OneTimeToken[]
+  scans          Scan[]
+  quizAttempts   QuizAttempt[]
+  articleReads   ArticleRead[]
+  reports        Report[]       @relation("ReportReporter")
+  reviewedReport Report[]       @relation("ReportReviewer")
+  auditLogs      AuditLog[]
+
+  @@index([role])
+  @@index([createdAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model OneTimeToken {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      OneTimeTokenType
+  tokenHash String           @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+// ─────────────────────────────── URL checker ───────────────────────────────
+
+model Scan {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String?   @db.Uuid
+  submittedUrl      String // privacy-filtered: query values masked, password removed
+  normalizedUrl     String // scheme + host + port + path, no query/fragment
+  host              String
+  registrableDomain String?
+  riskLevel         RiskLevel
+  score             Int
+  indicators        Json // Indicator[] snapshot
+  indicatorCodes    String[] // for filtering / stats
+  recommendations   Json // string[] snapshot
+  ruleSetVersion    Int
+  responseMs        Int
+  createdAt         DateTime  @default(now())
+
+  user    User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reports Report[]
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@index([host])
+  @@index([riskLevel])
+}
+
+// Submissions rejected by validation; used for the "% successfully processed" metric.
+model ScanRejection {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Rule {
+  id              String   @id @default(uuid()) @db.Uuid
+  type            RuleType
+  name            String
+  description     String   @default("")
+  userTitle       String
+  userExplanation String
+  severity        Severity
+  score           Int
+  forceHigh       Boolean  @default(false)
+  enabled         Boolean  @default(true)
+  config          Json
+  version         Int      @default(1)
+  createdById     String?  @db.Uuid
+  updatedById     String?  @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  revisions RuleRevision[]
+
+  @@index([type])
+  @@index([enabled])
+}
+
+model RuleRevision {
+  id          String   @id @default(uuid()) @db.Uuid
+  ruleId      String   @db.Uuid
+  version     Int
+  changes     Json // { field: [old, new] }
+  snapshot    Json // full rule after the change
+  changedById String?  @db.Uuid
+  changedAt   DateTime @default(now())
+
+  rule Rule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId, version])
+}
+
+model BlocklistEntry {
+  id        String          @id @default(uuid()) @db.Uuid
+  domain    String          @unique
+  source    BlocklistSource
+  reportId  String?         @db.Uuid
+  note      String?
+  addedById String?         @db.Uuid
+  createdAt DateTime        @default(now())
+}
+
+// ─────────────────────────────── Learning content ───────────────────────────────
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique
+  name        String
+  description String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  articles Article[]
+  quizzes  Quiz[]
+}
+
+model Article {
+  id                 String        @id @default(uuid()) @db.Uuid
+  slug               String        @unique
+  title              String
+  summary            String        @default("")
+  body               String
+  categoryId         String        @db.Uuid
+  coverImageUrl      String?
+  relatedQuizId      String?       @db.Uuid
+  readingTimeMinutes Int           @default(1)
+  status             ContentStatus @default(DRAFT)
+  createdById        String?       @db.Uuid
+  updatedById        String?       @db.Uuid
+  publishedAt        DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  category Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  reads    ArticleRead[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+}
+
+model ArticleRead {
+  userId    String   @db.Uuid
+  articleId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, articleId])
+  @@index([articleId])
+}
+
+model Quiz {
+  id              String        @id @default(uuid()) @db.Uuid
+  title           String
+  description     String        @default("")
+  categoryId      String        @db.Uuid
+  passMarkPercent Int           @default(70)
+  status          ContentStatus @default(DRAFT)
+  createdById     String?       @db.Uuid
+  updatedById     String?       @db.Uuid
+  publishedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  category  Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  questions Question[]
+  attempts  QuizAttempt[]
+
+  @@index([status])
+  @@index([categoryId])
+}
+
+model Question {
+  id          String       @id @default(uuid()) @db.Uuid
+  quizId      String       @db.Uuid
+  type        QuestionType
+  text        String
+  imageUrl    String?
+  explanation String       @default("")
+  position    Int
+
+  quiz    Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  options Option[]
+
+  @@index([quizId, position])
+}
+
+model Option {
+  id         String  @id @default(uuid()) @db.Uuid
+  questionId String  @db.Uuid
+  text       String
+  isCorrect  Boolean
+  position   Int
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, position])
+}
+
+// Attempts keep a full snapshot of the results so later quiz edits never change past scores.
+model QuizAttempt {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  quizId       String   @db.Uuid
+  quizTitle    String
+  scorePercent Int
+  correctCount Int
+  totalCount   Int
+  passed       Boolean
+  results      Json
+  startedAt    DateTime?
+  completedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Restrict)
+
+  @@index([userId, completedAt])
+  @@index([quizId])
+  @@index([completedAt])
+}
+
+// ─────────────────────────────── Reports ───────────────────────────────
+
+model Report {
+  id             String       @id @default(uuid()) @db.Uuid
+  url            String // privacy-filtered
+  domain         String
+  reason         ReportReason
+  comment        String?
+  scanId         String?      @db.Uuid
+  reporterId     String?      @db.Uuid
+  reporterIpHash String?
+  status         ReportStatus @default(PENDING)
+  reviewNotes    String?
+  reviewedById   String?      @db.Uuid
+  reviewedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  scan     Scan? @relation(fields: [scanId], references: [id], onDelete: SetNull)
+  reporter User? @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  reviewer User? @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([domain])
+  @@index([reporterId])
+}
+
+// ─────────────────────────────── Settings & audit ───────────────────────────────
+
+// Key/value store for: "system", "scoring", "recommendations", "ruleSet"
+model Setting {
+  key         String   @id
+  value       Json
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  actorRole  Role?
+  action     String
+  entityType String
+  entityId   String?
+  summary    String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([action])
+}
