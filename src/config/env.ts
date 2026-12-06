@@ -43,6 +43,10 @@ const schema = z.object({
   CAPTCHA_SECRET: z.string().default(''),
 
   UPLOAD_DIR: z.string().default('uploads'),
+  // Set on Vercel: uploads go to Vercel Blob instead of the local disk (serverless file systems are read-only).
+  BLOB_READ_WRITE_TOKEN: z.string().default(''),
+  // Vercel Cron sends `Authorization: Bearer <CRON_SECRET>` to the retention endpoint.
+  CRON_SECRET: z.string().default(''),
 });
 
 const parsed = schema.safeParse(process.env);

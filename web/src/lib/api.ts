@@ -56,7 +56,8 @@ export interface RequestOptions {
 }
 
 function buildUrl(path: string, query?: Query) {
-  const url = new URL(API_BASE + path);
+  // API_BASE may be absolute (dev) or relative like /api/v1 (same-domain production).
+  const url = new URL(API_BASE + path, window.location.origin);
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));

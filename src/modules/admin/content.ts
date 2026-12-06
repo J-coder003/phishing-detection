@@ -269,8 +269,9 @@ adminContentRouter.delete('/articles/:id', async (req, res) => {
 
 // ═══════════════════ Uploads ═══════════════════
 
+const useBlob = Boolean(env.BLOB_READ_WRITE_TOKEN);
 const uploadDir = path.resolve(env.UPLOAD_DIR);
-mkdirSync(uploadDir, { recursive: true });
+if (!useBlob) mkdirSync(uploadDir, { recursive: true });
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
 
@@ -287,8 +288,16 @@ adminContentRouter.post('/uploads', upload.single('file'), async (req, res) => {
   const ext = sniffImage(req.file.buffer);
   if (!ext) throw Errors.validation([{ field: 'file', message: 'Only PNG, JPEG and WebP images are allowed.' }]);
   const name = `${randomToken(16)}.${ext}`;
-  await writeFile(path.join(uploadDir, name), req.file.buffer, { flag: 'wx' });
-  const url = `${env.PUBLIC_BASE_URL}/uploads/${name}`;
+  let url: string;
+  if (useBlob) {
+    const { put } = await import('@vercel/blob');
+    const contentType = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[ext];
+    const blob = await put(`uploads/${name}`, req.file.buffer, { access: 'public', contentType, addRandomSuffix: false, token: env.BLOB_READ_WRITE_TOKEN });
+    url = blob.url;
+  } else {
+    await writeFile(path.join(uploadDir, name), req.file.buffer, { flag: 'wx' });
+    url = `${env.PUBLIC_BASE_URL}/uploads/${name}`;
+  }
   await audit(req, { action: 'UPLOAD_CREATED', entityType: 'UPLOAD', entityId: name, summary: `Uploaded image ${name}` });
   res.status(201).json({ data: { url } });
 });

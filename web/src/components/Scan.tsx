@@ -86,10 +86,18 @@ export function ScanResultView({ scan, actions = true, showScore }: { scan: Scan
     <div className="stack lg" aria-live="polite">
       <div className={`risk-banner ${scan.riskLevel}`}>
         <RiskIcon level={scan.riskLevel} size={28} />
-        <div>
+        <div style={{ flex: 1 }}>
           <h2>{b.title}</h2>
           <p>{b.sub}</p>
-          {showScore && <p className="small">Score {scan.score} / 100 · rule set v{scan.ruleSetVersion}</p>}
+          {showScore && <p className="small">Rule set v{scan.ruleSetVersion}</p>}
+        </div>
+        <div className={`score-meter ${scan.riskLevel}`} aria-label={`Risk score ${scan.score} out of 100`}>
+          <span className="score-num">{scan.score}</span>
+          <span className="score-of">/ 100</span>
+          <span className="score-label">Risk score</span>
+          <span className="score-bar" aria-hidden="true">
+            <span style={{ width: `${Math.max(2, scan.score)}%` }} />
+          </span>
         </div>
       </div>
 

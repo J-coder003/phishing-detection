@@ -3,6 +3,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
+import { runRetention } from './jobs/retention';
 import { pinoHttp } from 'pino-http';
 import { env } from './config/env';
 import { logger } from './lib/logger';
@@ -71,6 +73,18 @@ export function createApp() {
   api.use('/reports', reportsRouter);
   api.use('/me', meRouter);
   api.use('/admin', adminRouter);
+
+  // Daily data-retention cleanup for serverless hosts (Vercel Cron). Mounted outside the API router
+  // because the cron's bearer secret is not a user access token.
+  app.get('/api/v1/internal/cron/retention', async (req, res) => {
+    const expected = `Bearer ${env.CRON_SECRET}`;
+    const got = req.get('authorization') ?? '';
+    if (!env.CRON_SECRET || got.length !== expected.length || !timingSafeEqual(Buffer.from(got), Buffer.from(expected))) {
+      res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Not allowed.', requestId: req.requestId } });
+      return;
+    }
+    res.json({ data: await runRetention() });
+  });
 
   app.use('/api/v1', api);
   app.use(notFoundHandler);

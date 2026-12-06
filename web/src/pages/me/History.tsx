@@ -80,6 +80,7 @@ export function HistoryPage() {
                   <tr>
                     <th>URL</th>
                     <th>Risk level</th>
+                    <th>Score</th>
                     <th>Warning signs</th>
                     <th>Scanned at</th>
                     <th />
@@ -92,6 +93,7 @@ export function HistoryPage() {
                       <td>
                         <RiskLabel level={s.riskLevel} />
                       </td>
+                      <td>{s.score}</td>
                       <td>{s.indicatorCount}</td>
                       <td className="muted" style={{ whiteSpace: 'nowrap' }}>
                         {fmtDateTime(s.createdAt)}

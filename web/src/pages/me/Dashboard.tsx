@@ -59,6 +59,7 @@ export default function Dashboard() {
                   <tr>
                     <th>URL</th>
                     <th>Risk level</th>
+                    <th>Score</th>
                     <th>Scanned at</th>
                   </tr>
                 </thead>
@@ -69,6 +70,7 @@ export default function Dashboard() {
                       <td>
                         <RiskLabel level={s.riskLevel} />
                       </td>
+                      <td>{s.score}</td>
                       <td className="muted" style={{ whiteSpace: 'nowrap' }}>
                         {fmtDateTime(s.createdAt)}
                       </td>

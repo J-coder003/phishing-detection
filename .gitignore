@@ -10,3 +10,5 @@ uploads-test/
 .env.test
 web/.env
 *.tsbuildinfo
+.vercel
+.env*
