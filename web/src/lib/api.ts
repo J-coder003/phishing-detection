@@ -5,7 +5,9 @@
 
 import type { User } from './types';
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || 'http://localhost:4000/api/v1';
+// Dev talks to the local API; production builds use the same-domain /api/v1 unless overridden.
+export const API_BASE =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') || (import.meta.env.DEV ? 'http://localhost:4000/api/v1' : '/api/v1');
 
 export interface FieldError {
   field: string;
